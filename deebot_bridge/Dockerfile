@@ -27,6 +27,6 @@ RUN pip install --no-cache-dir "aiortc==1.15.0" "websockets==15.0.1" pillow \
 COPY fetch_live_view.py /tmp/fetch_live_view.py
 RUN python3 /tmp/fetch_live_view.py || echo "WARNUNG: Live-View-Modul konnte nicht geladen werden"
 
-COPY bridge.py /app/bridge.py
+COPY bridge.py app_map.py /app/
 WORKDIR /app
 CMD ["python3", "-u", "/app/bridge.py"]

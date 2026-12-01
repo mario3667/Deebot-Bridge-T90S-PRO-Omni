@@ -20,6 +20,9 @@ configuration:
   hardware_alias:
     name: Hardware-Zuordnung
     description: Unbekannte Hardware-ID einer bekannten zuordnen, Format neu=vorlage (z. B. 833gj5=k2iwaq)
+  map_style:
+    name: Kartenstil
+    description: "app = wie in der Ecovacs-App (Räume, Bodenart, Teppiche, Wände, Türen); klassisch = Karte von deebot-client"
   map_debug:
     name: Karten-Diagnose
     description: Befehle und Antworten ausführlich loggen (ohne Anmeldedaten)

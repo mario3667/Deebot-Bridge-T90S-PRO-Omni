@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+- Neue Karte im Stil der Ecovacs-App, komplett aus den Roboterdaten gezeichnet:
+  Raumfarben wie in der App, Holz-/Fliesenboden je Raum, Wände, Türen/Übergänge,
+  schraffierte nicht befahrene Bereiche (z. B. unter Möbeln), Teppiche, Sperrbereiche,
+  Fahrspur, Station, Roboter und Raumnamen
+- Teppiche (getMapSet_V2 Typ ct) werden erfasst und beim Kartenaktualisieren abgefragt
+- Option „Kartenstil“: app (Standard) oder klassisch
+
 ## 0.3.3
 - Steuerung über clean_V2: Start/Pause/Fortsetzen/Stopp (T90S lehnt clean mit 20003 ab)
 - Raumreinigung über clean_V2 freeClean ("1,<id>;")
