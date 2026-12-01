@@ -51,7 +51,10 @@ PREFIX = "deebot_bridge"
 DISCOVERY = "homeassistant"
 MAX_PAYLOAD = 20_000
 # Hostname des Add-on-Containers (lokal: local-deebot-bridge, aus GitHub: <hash>-deebot-bridge)
+DEBUG_MINUTES = 30
 MAP_STYLE = {"style": "app"}
+# Sicherheitsrelevante Schalter (aus den Add-on-Optionen)
+SECURITY = {"raw_commands": False, "mqtt_camera": False}
 HOSTNAME = os.environ.get("HOSTNAME") or __import__("socket").gethostname()
 
 log = logging.getLogger("deebot_bridge")
@@ -844,20 +847,24 @@ class Robot:
             await self.announce("sensor", "live_status", "Live-Video Status", icon="mdi:video-wireless",
                                 state_topic=self.st("live_status"), json_attributes_topic=self.topic("attr/live_status"))
             if self.live.available:
-                await self.announce("camera", "live", "Live-Video", topic=self.topic("camera"))
+                if SECURITY["mqtt_camera"]:
+                    await self.announce("camera", "live", "Live-Video", topic=self.topic("camera"))
+                else:
+                    await self.remove("camera", "live")
+                    await self.ha.publish(self.topic("camera"), "", retain=True)
                 await self.announce("button", "live_start", "Live-Video starten", icon="mdi:video",
                                     command_topic=self.cmd("live_start", self._cmd_live_start))
                 await self.announce("button", "live_stop", "Live-Video stoppen", icon="mdi:video-off",
                                     command_topic=self.cmd("live_stop", self._cmd_live_stop))
-                await self.value("live_status", "Aus", {
-                    "mjpeg_stream": f"http://{HOSTNAME}:8099/{self.did}/stream.mjpg",
-                    "einzelbild": f"http://{HOSTNAME}:8099/{self.did}/snapshot.jpg",
-                })
+                await self.value("live_status", "Aus", {"mqtt_kamera": SECURITY["mqtt_camera"]})
             else:
                 await self.value("live_status", "Nicht verfügbar", {"grund": self.live.error})
 
-        # ---- Rohbefehle (Erweiterungen, Videostream-Recherche)
-        if cap_path(caps, "custom"):
+        # ---- Rohbefehle (Diagnose): nur wenn in den Optionen eingeschaltet
+        if not SECURITY["raw_commands"]:
+            await self.remove("text", "custom_command")
+            await self.remove("sensor", "custom_response")
+        elif cap_path(caps, "custom"):
             await self.announce("text", "custom_command", "Rohbefehl", icon="mdi:console", mode="text", max=255,
                                 entity_category="diagnostic",
                                 command_topic=self.cmd("custom_command", self._cmd_custom))
@@ -966,7 +973,8 @@ class Robot:
             if active is not None:
                 self.map_attrs["karten_id"] = getattr(active, "id", None)
         elif name == "CustomCommandEvent":
-            await self.value("custom_response", g("name"), data if isinstance(data, dict) else {})
+            if SECURITY["raw_commands"]:
+                await self.value("custom_response", g("name"), data if isinstance(data, dict) else {})
             self._handle_map_response(g("name"), g("response"))
         elif name == "AvailabilityEvent":
             await self.ha.publish(self.topic("available"), "online" if g("available") else "offline", retain=True)
@@ -1244,7 +1252,7 @@ class Robot:
                 for member in getattr(action, "types", []) or []:
                     if member.name == wanted:
                         await self.execute(action.execute(member), f"Station {wanted}")
-            case "custom":
+            case "custom" if SECURITY["raw_commands"]:
                 await self._cmd_custom(json.dumps({"cmd": params.get("cmd"), "args": params.get("args", {})}))
             case "live_start":
                 await self._cmd_live_start("")
@@ -1309,17 +1317,13 @@ class Robot:
                 if jpeg:
                     last_seq = seq
                     await self.live.mjpeg.push(self.did, seq, jpeg)
-                    if now - last_mqtt >= 1.0:  # MQTT-Kamera: 1 Bild/s
+                    if SECURITY["mqtt_camera"] and now - last_mqtt >= 1.0:  # MQTT-Kamera: 1 Bild/s
                         last_mqtt = now
                         await self.ha.publish(self.topic("camera"), jpeg)
             if now - last_attr >= 5.0:
                 last_attr = now
                 status = self.live.status(self.did)
-                attrs: dict[str, Any] = {
-                    "mjpeg_stream": f"http://{HOSTNAME}:8099/{self.did}/stream.mjpg",
-                    "einzelbild": f"http://{HOSTNAME}:8099/{self.did}/snapshot.jpg",
-                    "rohstatus": status,
-                }
+                attrs: dict[str, Any] = {"rohstatus": status}
                 with contextlib.suppress(Exception):
                     attrs["laufzeit_s"] = manager.get_session_elapsed(self.did)
                 with contextlib.suppress(Exception):
@@ -1452,8 +1456,9 @@ def load_live_module() -> tuple[Any, str | None]:
 class MjpegServer:
     """Stellt die Live-Bilder als MJPEG-Stream und Einzelbild bereit (Port 8099)."""
 
-    def __init__(self, port: int = 8099) -> None:
+    def __init__(self, token: str, port: int = 8099) -> None:
         self.port = port
+        self.token = token
         self.frames: dict[str, tuple[int, bytes]] = {}
         self.cond = asyncio.Condition()
         self.default_did: str | None = None
@@ -1468,14 +1473,18 @@ class MjpegServer:
         from aiohttp import web
 
         app = web.Application()
-        app.router.add_get("/stream.mjpg", self._stream)
-        app.router.add_get("/snapshot.jpg", self._snapshot)
-        app.router.add_get("/{did}/stream.mjpg", self._stream)
-        app.router.add_get("/{did}/snapshot.jpg", self._snapshot)
-        self._runner = web.AppRunner(app)
+        # Nur mit Zufallstoken in der Adresse erreichbar
+        app.router.add_get("/{token}/stream.mjpg", self._stream)
+        app.router.add_get("/{token}/snapshot.jpg", self._snapshot)
+        app.router.add_get("/{token}/{did}/stream.mjpg", self._stream)
+        app.router.add_get("/{token}/{did}/snapshot.jpg", self._snapshot)
+        # Kein Zugriffsprotokoll: die Adresse enthält das geheime Token
+        self._runner = web.AppRunner(app, access_log=None)
         await self._runner.setup()
         await web.TCPSite(self._runner, "0.0.0.0", self.port).start()  # noqa: S104
-        log.info("MJPEG-Server läuft auf Port %d (/stream.mjpg, /snapshot.jpg)", self.port)
+        log.info("MJPEG-Server läuft auf Port %d. Adressen (nur intern, geheim halten):", self.port)
+        log.info("  Stream:    http://%s:%d/%s/stream.mjpg", HOSTNAME, self.port, self.token)
+        log.info("  Einzelbild: http://%s:%d/%s/snapshot.jpg", HOSTNAME, self.port, self.token)
 
     async def stop(self) -> None:
         if self._runner is not None:
@@ -1484,9 +1493,16 @@ class MjpegServer:
     def _did(self, request: Any) -> str | None:
         return request.match_info.get("did") or self.default_did
 
+    def _allowed(self, request: Any) -> bool:
+        import hmac
+
+        return hmac.compare_digest(str(request.match_info.get("token", "")), self.token)
+
     async def _snapshot(self, request: Any) -> Any:
         from aiohttp import web
 
+        if not self._allowed(request):
+            return web.Response(status=404)
         frame = self.frames.get(self._did(request) or "")
         if frame is None:
             return web.Response(status=404, text="Noch kein Bild – Live-Video starten")
@@ -1495,6 +1511,8 @@ class MjpegServer:
     async def _stream(self, request: Any) -> Any:
         from aiohttp import web
 
+        if not self._allowed(request):
+            return web.Response(status=404)
         did = self._did(request) or ""
         response = web.StreamResponse(headers={"Content-Type": "multipart/x-mixed-replace; boundary=frame",
                                                "Cache-Control": "no-cache"})
@@ -1646,6 +1664,16 @@ async def main() -> None:
         ):
             logging.getLogger(name).setLevel(logging.DEBUG)
         log.info("Karten-Diagnose aktiv: Befehle und Antworten werden ausführlich geloggt.")
+    if options.get("debug") or options.get("map_debug"):
+        def _logs_off() -> None:
+            for name in list(logging.root.manager.loggerDict):
+                if name.startswith("deebot_client"):
+                    logging.getLogger(name).setLevel(logging.WARNING)
+            log.warning("Debug-Log und Karten-Diagnose nach %d Minuten automatisch beendet. "
+                        "Schalter in der Konfiguration wieder ausschalten.", DEBUG_MINUTES)
+
+        asyncio.get_running_loop().call_later(DEBUG_MINUTES * 60, _logs_off)
+        log.info("Ausführliches Log endet automatisch nach %d Minuten.", DEBUG_MINUTES)
 
     email, password = options.get("email", ""), options.get("password", "")
     country = options.get("country", "DE").upper()
@@ -1663,6 +1691,8 @@ async def main() -> None:
     except Exception:  # noqa: BLE001
         log.exception("MapInfo_V2-Unterstützung konnte nicht eingehängt werden")
     MAP_STYLE["style"] = str(options.get("map_style") or "app")
+    SECURITY["raw_commands"] = bool(options.get("raw_commands", False))
+    SECURITY["mqtt_camera"] = bool(options.get("mqtt_camera", False))
     try:
         install_mapset_capture()
     except Exception:  # noqa: BLE001
@@ -1677,6 +1707,11 @@ async def main() -> None:
         state["device_id"] = md5(uuid.uuid4().hex)
         save_state(state)
     device_id = state["device_id"]
+    if len(str(state.get("mjpeg_token", ""))) < 32:
+        import secrets
+
+        state["mjpeg_token"] = secrets.token_urlsafe(32)
+        save_state(state)
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -1741,7 +1776,7 @@ async def main() -> None:
 
             robots: list[Robot] = []
             mqtt_ecovacs: MqttClient | None = None
-            mjpeg = MjpegServer()
+            mjpeg = MjpegServer(state["mjpeg_token"])
             live: LiveController | None = None
             try:
                 await ha.status("Anmeldung bei Ecovacs …")

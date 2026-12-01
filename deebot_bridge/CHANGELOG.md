@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.2
+- MJPEG-Server schreibt kein Zugriffsprotokoll mehr (die Adresse enthält das geheime Token)
+
+## 0.4.1 (Sicherheit)
+- MJPEG-Stream nur noch mit Zufallstoken in der Adresse (steht im Add-on-Log)
+- Kamerabilder per MQTT nur noch mit Option „Kamera auch per MQTT“ (Standard aus)
+- Rohbefehl-Kanal nur noch mit Option „Rohbefehle erlauben“ (Standard aus)
+- Keine Stream-Adressen mehr in MQTT-Attributen
+- Debug-Log und Karten-Diagnose enden nach 30 Minuten automatisch
+- Build: Prüfsummen für die nachgeladenen Fremddateien, feste Paketversionen
+  (pillow 12.0.0, zstandard 0.25.0, cryptography 46.0.3), Rust nur noch aus Debian-Paketen statt curl | sh
+- README: Abschnitt Sicherheit mit Mosquitto-Zugriffsliste
+
 ## 0.4.0
 - Neue Karte im Stil der Ecovacs-App, komplett aus den Roboterdaten gezeichnet:
   Raumfarben wie in der App, Holz-/Fliesenboden je Raum, Wände, Türen/Übergänge,
