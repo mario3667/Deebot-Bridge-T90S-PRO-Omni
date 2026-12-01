@@ -28,6 +28,9 @@ per MQTT Discovery in Home Assistant einbindet – inklusive Karte und Live-Vide
 
 Voraussetzung: Mosquitto-Broker-Add-on.
 
+**Ausführliche Anleitung** mit Ablaufbeschreibung, allen Entitäten, Live-Video und Fehlersuche:
+[deebot_bridge/DOCS.md](deebot_bridge/DOCS.md) (in Home Assistant im Add-on unter „Dokumentation“).
+
 ## Hinweise
 
 - Inoffiziell, nutzt nicht dokumentierte Ecovacs-Schnittstellen und kann bei Änderungen durch Ecovacs ausfallen.

@@ -199,7 +199,7 @@ Fremder Code wird nur beim Build geladen und liegt nicht im Repository.
     - **zstd-Entpackung** für Kartendaten im neuen Format, mit Selbsttest beim Start
       (`Selbsttest LZMA-Verpackung: OK` im Log)
     - **MapInfo_V2 `outlineVer 2`** wird in das bekannte Format umgesetzt
-    - **Raum-Mittelpunkte** aus der Raumliste werden gemerkt, die `deebot-client` sonst verwirft
+    - **Raum-Mittelpunkte** aus der Raumliste (`GetMapSet` / `GetMapSetV2`) werden gemerkt, die `deebot-client` sonst verwirft
     
     Die Karte wird als SVG gezeichnet, die Raumnamen werden eingeblendet (weiße Schrift
     mit dunklem Rand, Lage an der Station geeicht) und das Bild geht an die Entität
@@ -219,15 +219,21 @@ für das Modell kennt.
 
 | Bereich | Entitäten |
 |---|---|
-| **Saugroboter** | `vacuum.deebot`: Start, Pause, Stopp, zur Station, Orten |
-| **Einstellungen** | Saugstärke, Reinigungsmodus, Wassermenge, Anzahl Durchgänge |
-| **Räume** | ein Knopf pro Raum („Flur reinigen“ …), Mehrfachauswahl + Knopf „Ausgewählte Räume reinigen“ |
-| **Station** | Absaugen, Mopp waschen, Mopp trocknen, Schalter Auto-Absaugen |
-| **Karte** | Bild-Entität „Karte“ mit Räumen, Raumnamen, Position und Fahrspur; Knopf „Karte aktualisieren“ |
-| **Sensoren** | Akku, Zustand (`sensor.deebot_zustand`), Station (`sensor.deebot_station`), Fehler, Reinigungsstatistik, WLAN, Firmware |
-| **Wartung** | alle Verschleißteile mit Restlaufzeit in % und je ein Reset-Knopf |
+| **Saugroboter** | `vacuum.deebot`: Start, Pause, Fortsetzen, Stopp, zur Station, Orten, Saugstärke |
+| **Einstellungen** | Saugstärke, Reinigungsmodus, Wassermenge, Reinigungsdurchgänge |
+| **Räume** | je Raum ein Knopf „\<Raum\> reinigen“ und ein Schalter „\<Raum\> auswählen“; dazu „Ausgewählte Räume reinigen“, „Raumauswahl leeren“ und der Sensor „Ausgewählte Räume“ |
+| **Station** | Staubbehälter absaugen, Mopp waschen, Mopp trocknen, Schalter „Automatisches Absaugen“, Absaug-Häufigkeit, Mopp-Waschintervall |
+| **Karte** | Bild-Entität „Karte“ mit Räumen, Raumnamen, Position und Fahrspur; Knöpfe „Karte aktualisieren“, „Neu lokalisieren“ |
+| **Sensoren** | Akku, Zustand, Station, Fehler, Mopp montiert, letzte Reinigung (Zeitpunkt, Fläche, Dauer), Gesamtfläche, Gesamtdauer, Reinigungen gesamt |
+| **Geräteeinstellungen** | je nach Fähigkeiten: Unterbrochene Reinigung fortsetzen, Kindersicherung, TrueDetect, Sprachassistent YIKO, Sweep-Modus, Lautstärke, automatische Firmware-Updates |
+| **Wartung** | Hauptbürste, Seitenbürste, Filter, Mopp-Walze, Staubbeutel u. a. mit Restlaufzeit in % und je ein Reset-Knopf |
 | **Live-Video** | Kamera „Live-Video“, Knöpfe „Live-Video starten/stoppen“, Sensor „Live-Video Status“ |
-| **Diagnose** | „Letztes Ereignis“ mit allen Daten als Attribute, „Rohbefehl“ und „Rohbefehl Antwort“ |
+| **Diagnose** | WLAN-Signal, WLAN, IP-Adresse, Firmware, „Letztes Ereignis“ mit allen Daten als Attribute, „Alle Daten aktualisieren“, „Rohbefehl“ und „Rohbefehl Antwort“ |
+
+**Hinweis zur Steuerung (ab 0.3.3):** Der T90S lehnt den klassischen Befehl `clean` mit
+Fehler `20003` ab. Die Bridge steuert deshalb über `clean_V2`: Start, Pause, Fortsetzen
+und Stopp. Raumreinigung läuft als `freeClean` mit dem Wert `1,<Raum-ID>;` je Raum.
+„Zur Station“ schickt erst Stopp und dann `charge`.
 
 ---
 
