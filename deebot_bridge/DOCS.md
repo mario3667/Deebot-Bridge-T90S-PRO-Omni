@@ -96,6 +96,7 @@ Reiter **Konfiguration**:
 | `live_view_pin` | Video-PIN aus der Ecovacs-App | leer |
 | `live_view_auto_stop` | Live-Video nach x Minuten automatisch beenden, `0` = nie | `10` |
 | `hardware_alias` | Unbekannte Hardware-ID einer bekannten zuordnen, Format `neu=vorlage` | `833gj5=k2iwaq` |
+| `map_style` | Kartenstil: `app` = wie in der Ecovacs-App (Raumfarben, Bodenart, Wände, Türen, Teppiche), `klassisch` = einfache Karte von `deebot-client` | `app` |
 | `map_debug` | Kartenbefehle und Antworten ausführlich loggen (ohne Anmeldedaten) | `false` |
 | `debug` | Ausführliches Log von `deebot-client`. **Achtung:** Dann können Tokens im Log stehen. Nur kurz einschalten. | `false` |
 
@@ -166,7 +167,7 @@ Das `Dockerfile` baut ein eigenes Image auf Basis von `python:3.14-slim`:
 4. **Live-Video**: installiert `aiortc` (WebRTC), `websockets` und `pillow` und lädt das
    Live-View-Modul aus [home-assistant-ecovacs-live](https://github.com/imcdo17-cyber/home-assistant-ecovacs-live)
    (MIT-Lizenz, **gepinnt auf Commit `d25e318`**). Schlägt das fehl, läuft die Bridge ohne Live-Video weiter.
-5. `bridge.py` wird als Programm eingesetzt.
+5. `bridge.py` (Hauptprogramm) und `app_map.py` (Karte im App-Stil) werden eingesetzt.
 
 Fremder Code wird nur beim Build geladen und liegt nicht im Repository.
 
@@ -195,15 +196,20 @@ Fremder Code wird nur beim Build geladen und liegt nicht im Repository.
 8. **Verbindung zum Ecovacs-MQTT** aufbauen und jeden Roboter initialisieren.
 9. **Fähigkeiten auswerten**: `deebot-client` liefert, welche Funktionen das Modell hat.
    Daraus legt die Bridge die passenden Entitäten in HA an und abonniert alle Ereignisse.
-10. **Karte**: Die Bridge hängt sich an drei Stellen in `deebot-client` ein:
+10. **Karte**: Die Bridge hängt sich an mehreren Stellen in `deebot-client` ein:
     - **zstd-Entpackung** für Kartendaten im neuen Format, mit Selbsttest beim Start
       (`Selbsttest LZMA-Verpackung: OK` im Log)
     - **MapInfo_V2 `outlineVer 2`** wird in das bekannte Format umgesetzt
     - **Raum-Mittelpunkte** aus der Raumliste (`GetMapSet` / `GetMapSetV2`) werden gemerkt, die `deebot-client` sonst verwirft
-    
-    Die Karte wird als SVG gezeichnet, die Raumnamen werden eingeblendet (weiße Schrift
-    mit dunklem Rand, Lage an der Station geeicht) und das Bild geht an die Entität
-    „Karte“. Bei Änderungen und während der Reinigung lädt die Bridge die Karte
+    - **Teppiche** (`getMapSet_V2` Typ `ct`) werden erfasst und etwa 30 Sekunden nach dem
+      Start sowie bei „Karte aktualisieren“ beim Roboter abgefragt
+
+    Im Kartenstil `app` (ab 0.4.0) zeichnet die Bridge die Karte selbst wie in der
+    Ecovacs-App: Raumfarben, Holz- oder Fliesenboden je Raum, Wände, Türen und Übergänge,
+    schraffierte nicht befahrbare Bereiche (z. B. unter Möbeln), Teppiche, Sperrbereiche,
+    Fahrspur, Station, Roboter und Raumnamen. Im Stil `klassisch` nutzt sie die Karte von
+    `deebot-client` und blendet nur die Raumnamen ein. Das Bild geht als SVG an die
+    Entität „Karte“. Bei Änderungen und während der Reinigung lädt die Bridge die Karte
     automatisch neu, gebündelt nach kurzer Pause, damit MQTT nicht überläuft.
 11. **MJPEG-Server** auf Port 8099 starten (für Live-Video).
 12. **Laufbetrieb**: Ereignisse vom Roboter → MQTT-Zustände in HA; Befehle aus HA → Ecovacs.
@@ -223,7 +229,7 @@ für das Modell kennt.
 | **Einstellungen** | Saugstärke, Reinigungsmodus, Wassermenge, Reinigungsdurchgänge |
 | **Räume** | je Raum ein Knopf „\<Raum\> reinigen“ und ein Schalter „\<Raum\> auswählen“; dazu „Ausgewählte Räume reinigen“, „Raumauswahl leeren“ und der Sensor „Ausgewählte Räume“ |
 | **Station** | Staubbehälter absaugen, Mopp waschen, Mopp trocknen, Schalter „Automatisches Absaugen“, Absaug-Häufigkeit, Mopp-Waschintervall |
-| **Karte** | Bild-Entität „Karte“ mit Räumen, Raumnamen, Position und Fahrspur; Knöpfe „Karte aktualisieren“, „Neu lokalisieren“ |
+| **Karte** | Bild-Entität „Karte“ mit Räumen, Bodenart, Teppichen, Raumnamen, Position und Fahrspur; Knöpfe „Karte aktualisieren“, „Neu lokalisieren“ |
 | **Sensoren** | Akku, Zustand, Station, Fehler, Mopp montiert, letzte Reinigung (Zeitpunkt, Fläche, Dauer), Gesamtfläche, Gesamtdauer, Reinigungen gesamt |
 | **Geräteeinstellungen** | je nach Fähigkeiten: Unterbrochene Reinigung fortsetzen, Kindersicherung, TrueDetect, Sprachassistent YIKO, Sweep-Modus, Lautstärke, automatische Firmware-Updates |
 | **Wartung** | Hauptbürste, Seitenbürste, Filter, Mopp-Walze, Staubbeutel u. a. mit Restlaufzeit in % und je ein Reset-Knopf |
@@ -312,6 +318,7 @@ MQTT-Themen (alle unter `deebot_bridge/`):
 | Status `Code falsch oder abgelaufen` | Neuen Code aus der neuesten E-Mail eintragen, Add-on dabei nicht neu starten. |
 | Status `Kein unterstütztes Gerät gefunden` | Im Log steht die Hardware-ID. Mit `hardware_alias` einem ähnlichen Modell zuordnen. |
 | Karte bleibt leer | Roboter schläft oder hat noch keine Karte. Knopf „Karte aktualisieren“, sonst `map_debug` einschalten und Log prüfen. |
+| Karte sieht falsch aus | Option `map_style` auf `klassisch` stellen und neu starten, dann `map_debug` einschalten und Log prüfen. |
 | Raumnamen fehlen | Die Raum-Mittelpunkte kommen mit der Raumliste. Nach dem Start einen Moment warten oder „Karte aktualisieren“. |
 | Live-Video `Nicht verfügbar` | Grund steht im Attribut `grund`. Meist fehlt die PIN oder die Live-Video-Pakete konnten beim Build nicht installiert werden. |
 | Live-Video `Fehler` | PIN prüfen; die Ecovacs-App darf nicht gleichzeitig Live-Video zeigen. |
