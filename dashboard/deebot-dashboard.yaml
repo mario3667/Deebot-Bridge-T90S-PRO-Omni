@@ -1,0 +1,926 @@
+# Deebot-Dashboard für die Deebot Bridge T90S PRO Omni
+#
+# Einrichten (Details in dashboard/README.md):
+#   1. Einstellungen → Dashboards → Dashboard hinzufügen → „Neues Dashboard von Grund auf“
+#      Titel z. B. „Deebot“, Symbol mdi:robot-vacuum
+#   2. Dashboard öffnen → Stift (Bearbeiten) → ⋮ → „Raw-Konfigurationseditor“
+#   3. Alles löschen, diese Datei einfügen, speichern
+#   4. Platzhalter ersetzen:
+#        GERAETE_ID      → aus der Entität „Karte“ deines Roboters, z. B. image.abc123_bridge_karte → abc123
+#        Raum-Kacheln    → unter „Räume reinigen“ an deine Räume anpassen
+#
+# Voraussetzung: Option robot_name = Deebot (Standard). Bei anderem Namen
+# „deebot_“ in dieser Datei durch den eigenen Namen ersetzen (klein, z. B. „saugi_“).
+
+title: Deebot
+views:
+  # ------------------------------------------------------------------ Überblick
+  - title: Überblick
+    path: uebersicht
+    icon: mdi:robot-vacuum
+    type: sections
+    max_columns: 4
+    badges:
+      - type: entity
+        entity: sensor.deebot_akku
+        name: Akku
+        show_name: true
+        color: green
+      - type: entity
+        entity: sensor.deebot_zustand
+        name: Zustand
+        show_name: true
+        color: blue
+      - type: entity
+        entity: sensor.deebot_station
+        name: Station
+        show_name: true
+        color: teal
+      - type: entity
+        entity: binary_sensor.deebot_mopp_montiert
+        name: Mopp
+        show_name: true
+        color: light-blue
+      - type: entity
+        entity: sensor.deebot_fehler
+        name: Fehler
+        show_name: true
+        color: red
+        visibility:
+          - condition: state
+            entity: sensor.deebot_fehler
+            state_not: "0"
+      - type: entity
+        entity: sensor.deebot_live_video_status
+        name: Live-Video
+        show_name: true
+        color: red
+        visibility:
+          - condition: state
+            entity: sensor.deebot_live_video_status
+            state_not: Aus
+      - type: entity
+        entity: sensor.deebot_bridge_status
+        name: Bridge
+        show_name: true
+        color: orange
+        visibility:
+          - condition: state
+            entity: sensor.deebot_bridge_status
+            state_not: "Verbunden: Deebot"
+    sections:
+      # ---- Status und Steuerung
+      - type: grid
+        cards:
+          - type: heading
+            heading: Deebot
+            icon: mdi:robot-vacuum
+            badges:
+              - type: entity
+                entity: binary_sensor.deebot_mopp_montiert
+                show_state: true
+          - type: tile
+            entity: vacuum.deebot
+            name: Deebot
+            features:
+              - type: vacuum-commands
+                commands:
+                  - start_pause
+                  - stop
+                  - return_home
+                  - locate
+              - type: vacuum-fan-speed
+          - type: tile
+            entity: sensor.deebot_akku
+            name: Akku
+            grid_options:
+              columns: 6
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 100
+          - type: tile
+            entity: sensor.deebot_zustand
+            name: Zustand
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.deebot_station
+            name: Station
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: select.deebot_reinigungsmodus
+            name: Modus
+            grid_options:
+              columns: 6
+          - type: markdown
+            content: |-
+              **⚠️ Fehler {{ states('sensor.deebot_fehler') }}**
+              {{ state_attr('sensor.deebot_fehler','beschreibung') }}
+            visibility:
+              - condition: state
+                entity: sensor.deebot_fehler
+                state_not: "0"
+          - type: markdown
+            content: >-
+              {% set t = {'Hauptbürste':'sensor.deebot_hauptburste','Seitenbürste':'sensor.deebot_seitenburste',
+              'Filter':'sensor.deebot_filter','Behälterfilter':'sensor.deebot_behalterfilter',
+              'Mopp-Walze':'sensor.deebot_mopp_walze','Mopp-Waschschale':'sensor.deebot_mopp_waschschale',
+              'Pflege-Einheit':'sensor.deebot_pflege_einheit','Sieb':'sensor.deebot_sieb',
+              'Staubbehälter':'sensor.deebot_staubbehalter','Staubbeutel':'sensor.deebot_staubbeutel',
+              'Reinigungsmittel':'sensor.deebot_reinigungsmittel',
+              'Reinigungsmittel intensiv':'sensor.deebot_reinigungsmittel_intensiv'} %}
+              {% set ns = namespace(l=[]) %}
+              {% for n, e in t.items() %}{% set v = states(e)|float(-1) %}
+              {% if 0 <= v < 15 %}{% set ns.l = ns.l + ['**' ~ n ~ '** ' ~ (v|round(0)|int) ~ ' %'] %}{% endif %}
+              {% endfor %}
+              {% if ns.l %}🔧 Bald fällig: {{ ns.l|join(' · ') }}{% else %}✅ Alle Verschleißteile in Ordnung{% endif %}
+
+      # ---- Karte
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Karte
+            icon: mdi:map
+            badges:
+              - type: button
+                text: Aktualisieren
+                icon: mdi:map-search
+                tap_action:
+                  action: perform-action
+                  perform_action: button.press
+                  target:
+                    entity_id: button.deebot_karte_aktualisieren
+              - type: button
+                text: Lokalisieren
+                icon: mdi:crosshairs-gps
+                tap_action:
+                  action: perform-action
+                  perform_action: button.press
+                  target:
+                    entity_id: button.deebot_neu_lokalisieren
+          - type: picture-entity
+            entity: image.GERAETE_ID_bridge_karte   # Platzhalter ersetzen
+            show_name: false
+            show_state: false
+            grid_options:
+              columns: full
+
+      # ---- Räume (an die eigenen Räume anpassen)
+      # Die IDs entstehen aus den Raumnamen der Ecovacs-App:
+      #   switch.deebot_<raum>_auswahlen  und  button.deebot_<raum>_reinigen
+      # Umlaute fallen weg (Küche → kuche, Büro → buro). Die echten IDs stehen unter
+      # Einstellungen → Geräte & Dienste → MQTT → Gerät „Deebot“.
+      # Nicht benötigte Kacheln löschen, weitere nach demselben Muster ergänzen.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Räume reinigen
+            icon: mdi:floor-plan
+            badges:
+              - type: entity
+                entity: sensor.deebot_ausgewahlte_raume
+                show_state: true
+          - type: markdown
+            text_only: true
+            content: _Tippen = Raum auswählen, lange drücken = nur diesen Raum sofort reinigen._
+          - type: tile
+            entity: switch.deebot_wohnzimmer_auswahlen
+            name: Wohnzimmer
+            icon: mdi:sofa
+            grid_options:
+              columns: 6
+            tap_action:
+              action: toggle
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_wohnzimmer_reinigen
+              confirmation:
+                text: Wohnzimmer jetzt reinigen?
+          - type: tile
+            entity: switch.deebot_kuche_auswahlen
+            name: Küche
+            icon: mdi:silverware-fork-knife
+            grid_options:
+              columns: 6
+            tap_action:
+              action: toggle
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_kuche_reinigen
+              confirmation:
+                text: Küche jetzt reinigen?
+          - type: tile
+            entity: switch.deebot_flur_auswahlen
+            name: Flur
+            icon: mdi:door-open
+            grid_options:
+              columns: 6
+            tap_action:
+              action: toggle
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_flur_reinigen
+              confirmation:
+                text: Flur jetzt reinigen?
+          - type: tile
+            entity: switch.deebot_badezimmer_auswahlen
+            name: Badezimmer
+            icon: mdi:shower
+            grid_options:
+              columns: 6
+            tap_action:
+              action: toggle
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_badezimmer_reinigen
+              confirmation:
+                text: Badezimmer jetzt reinigen?
+          - type: tile
+            entity: button.deebot_raumauswahl_leeren
+            name: Auswahl leeren
+            icon: mdi:selection-off
+            grid_options:
+              columns: 6
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_raumauswahl_leeren
+          - type: tile
+            entity: button.deebot_ausgewahlte_raume_reinigen
+            name: Ausgewählte reinigen
+            icon: mdi:play-circle
+            color: green
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_ausgewahlte_raume_reinigen
+              confirmation:
+                text: "Deebot: ausgewählte Räume jetzt reinigen?"
+
+      # ---- Live-Video
+      - type: grid
+        cards:
+          - type: heading
+            heading: Live-Video
+            icon: mdi:cctv
+            badges:
+              - type: entity
+                entity: sensor.deebot_live_video_status
+                show_state: true
+          - type: tile
+            entity: button.deebot_live_video_starten
+            name: Starten
+            icon: mdi:video
+            grid_options:
+              columns: 6
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_live_video_starten
+          - type: tile
+            entity: button.deebot_live_video_stoppen
+            name: Stoppen
+            icon: mdi:video-off
+            grid_options:
+              columns: 6
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_live_video_stoppen
+          - type: markdown
+            text_only: true
+            content: _Live-Video nur bei Bedarf starten und danach wieder stoppen._
+            visibility:
+              - condition: state
+                entity: sensor.deebot_live_video_status
+                state: Aus
+          - type: picture-entity
+            entity: camera.deebot_live_video
+            name: Deebot live
+            camera_view: live
+            show_state: false
+            visibility:
+              - condition: state
+                entity: sensor.deebot_live_video_status
+                state_not: Aus
+
+      # ---- Station
+      - type: grid
+        cards:
+          - type: heading
+            heading: Station
+            icon: mdi:home-import-outline
+          - type: tile
+            entity: button.deebot_mopp_waschen
+            name: Mopp waschen
+            icon: mdi:washing-machine
+            grid_options:
+              columns: 6
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_mopp_waschen
+          - type: tile
+            entity: button.deebot_mopp_trocknen
+            name: Mopp trocknen
+            icon: mdi:tumble-dryer
+            grid_options:
+              columns: 6
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_mopp_trocknen
+          - type: tile
+            entity: button.deebot_staubbehalter_absaugen
+            name: Absaugen
+            icon: mdi:delete-empty
+            grid_options:
+              columns: 6
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_staubbehalter_absaugen
+          - type: tile
+            entity: sensor.deebot_staubbeutel
+            name: Staubbeutel
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.deebot_reinigungsmittel
+            name: Reinigungsmittel
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 100
+
+  # ------------------------------------------------------------------ Einstellungen
+  - title: Einstellungen
+    path: einstellungen
+    icon: mdi:tune
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Reinigung
+            icon: mdi:broom
+          - type: tile
+            entity: select.deebot_reinigungsmodus
+            name: Reinigungsmodus
+            features:
+              - type: select-options
+          - type: tile
+            entity: select.deebot_saugstarke
+            name: Saugstärke
+            features:
+              - type: select-options
+          - type: tile
+            entity: number.deebot_wassermenge
+            name: Wassermenge
+            features:
+              - type: numeric-input
+                style: slider
+          - type: tile
+            entity: number.deebot_reinigungsdurchgange
+            name: Durchgänge
+            features:
+              - type: numeric-input
+                style: buttons
+          - type: tile
+            entity: switch.deebot_sweep_modus
+            name: Sweep-Modus
+            grid_options:
+              columns: 6
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: switch.deebot_unterbrochene_reinigung_fortsetzen
+            name: Fortsetzen
+            icon: mdi:play-pause
+            grid_options:
+              columns: 6
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: switch.deebot_truedetect_hinderniserkennung
+            name: TrueDetect
+            grid_options:
+              columns: 6
+            tap_action:
+              action: toggle
+      - type: grid
+        cards:
+          - type: heading
+            heading: Station
+            icon: mdi:home-import-outline
+          - type: tile
+            entity: switch.deebot_automatisches_absaugen
+            name: Automatisch absaugen
+            tap_action:
+              action: toggle
+            features:
+              - type: toggle
+          - type: tile
+            entity: select.deebot_absaug_haufigkeit
+            name: Absaug-Häufigkeit
+            features:
+              - type: select-options
+          - type: tile
+            entity: number.deebot_mopp_waschintervall
+            name: Mopp-Waschintervall
+            features:
+              - type: numeric-input
+                style: buttons
+          - type: tile
+            entity: button.deebot_mopp_waschen
+            name: Mopp waschen
+            icon: mdi:washing-machine
+            grid_options:
+              columns: 4
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_mopp_waschen
+          - type: tile
+            entity: button.deebot_mopp_trocknen
+            name: Trocknen
+            icon: mdi:tumble-dryer
+            grid_options:
+              columns: 4
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_mopp_trocknen
+          - type: tile
+            entity: button.deebot_staubbehalter_absaugen
+            name: Absaugen
+            icon: mdi:delete-empty
+            grid_options:
+              columns: 4
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_staubbehalter_absaugen
+      - type: grid
+        cards:
+          - type: heading
+            heading: Gerät
+            icon: mdi:cog
+          - type: tile
+            entity: number.deebot_lautstarke
+            name: Lautstärke
+            features:
+              - type: numeric-input
+                style: slider
+          - type: tile
+            entity: switch.deebot_sprachassistent_yiko
+            name: YIKO
+            icon: mdi:microphone
+            grid_options:
+              columns: 6
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: switch.deebot_kindersicherung
+            name: Kindersicherung
+            icon: mdi:lock
+            grid_options:
+              columns: 6
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: switch.deebot_automatische_firmware_updates
+            name: Auto-Updates
+            icon: mdi:update
+            grid_options:
+              columns: 6
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: button.deebot_neu_lokalisieren
+            name: Neu lokalisieren
+            icon: mdi:crosshairs-gps
+            grid_options:
+              columns: 6
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_neu_lokalisieren
+
+  # ------------------------------------------------------------------ Wartung
+  - title: Wartung
+    path: wartung
+    icon: mdi:wrench
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Verschleißteile
+            icon: mdi:wrench
+          - type: markdown
+            text_only: true
+            content: _Lange drücken = Zähler nach dem Tausch zurücksetzen._
+          - type: tile
+            entity: sensor.deebot_hauptburste
+            name: Hauptbürste
+            icon: mdi:brush
+            grid_options:
+              columns: 6
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 100
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_hauptburste_zurucksetzen
+              confirmation:
+                text: Hauptbürste zurücksetzen?
+          - type: tile
+            entity: sensor.deebot_seitenburste
+            name: Seitenbürste
+            icon: mdi:brush-variant
+            grid_options:
+              columns: 6
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 100
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_seitenburste_zurucksetzen
+              confirmation:
+                text: Seitenbürste zurücksetzen?
+          - type: tile
+            entity: sensor.deebot_filter
+            name: Filter
+            icon: mdi:air-filter
+            grid_options:
+              columns: 6
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 100
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_filter_zurucksetzen
+              confirmation:
+                text: Filter zurücksetzen?
+          - type: tile
+            entity: sensor.deebot_behalterfilter
+            name: Behälterfilter
+            icon: mdi:filter
+            grid_options:
+              columns: 6
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 100
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_behalterfilter_zurucksetzen
+              confirmation:
+                text: Behälterfilter zurücksetzen?
+          - type: tile
+            entity: sensor.deebot_mopp_walze
+            name: Mopp-Walze
+            icon: mdi:format-rotate-90
+            grid_options:
+              columns: 6
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 100
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_mopp_walze_zurucksetzen
+              confirmation:
+                text: Mopp-Walze zurücksetzen?
+          - type: tile
+            entity: sensor.deebot_mopp_waschschale
+            name: Waschschale
+            icon: mdi:tray
+            grid_options:
+              columns: 6
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 100
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_mopp_waschschale_zurucksetzen
+              confirmation:
+                text: Mopp-Waschschale zurücksetzen?
+          - type: tile
+            entity: sensor.deebot_pflege_einheit
+            name: Pflege-Einheit
+            icon: mdi:spray-bottle
+            grid_options:
+              columns: 6
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 100
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_pflege_einheit_zurucksetzen
+              confirmation:
+                text: Pflege-Einheit zurücksetzen?
+          - type: tile
+            entity: sensor.deebot_sieb
+            name: Sieb
+            icon: mdi:grid
+            grid_options:
+              columns: 6
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 100
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_sieb_zurucksetzen
+              confirmation:
+                text: Sieb zurücksetzen?
+      - type: grid
+        cards:
+          - type: heading
+            heading: Station & Verbrauchsmittel
+            icon: mdi:home-import-outline
+          - type: markdown
+            text_only: true
+            content: _Lange drücken = Zähler nach dem Tausch zurücksetzen._
+          - type: tile
+            entity: sensor.deebot_staubbeutel
+            name: Staubbeutel
+            grid_options:
+              columns: 6
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 100
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_staubbeutel_zurucksetzen
+              confirmation:
+                text: Staubbeutel zurücksetzen?
+          - type: tile
+            entity: sensor.deebot_staubbehalter
+            name: Staubbehälter
+            icon: mdi:delete-variant
+            grid_options:
+              columns: 6
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 100
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_staubbehalter_zurucksetzen
+              confirmation:
+                text: Staubbehälter zurücksetzen?
+          - type: tile
+            entity: sensor.deebot_reinigungsmittel
+            name: Reinigungsmittel
+            icon: mdi:bottle-tonic
+            grid_options:
+              columns: 6
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 100
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_reinigungsmittel_zurucksetzen
+              confirmation:
+                text: Reinigungsmittel zurücksetzen?
+          - type: tile
+            entity: sensor.deebot_reinigungsmittel_intensiv
+            name: Intensiv
+            icon: mdi:bottle-tonic-plus
+            grid_options:
+              columns: 6
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 100
+            hold_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_reinigungsmittel_intensiv_zurucksetzen
+              confirmation:
+                text: Reinigungsmittel intensiv zurücksetzen?
+          - type: markdown
+            content: >-
+              **Staubbeutel-Restlaufzeit:**
+              {{ (state_attr('sensor.deebot_staubbeutel','restlaufzeit')|int(0) / 60)|round(0)|int }} h
+      - type: grid
+        cards:
+          - type: heading
+            heading: Statistik
+            icon: mdi:chart-box
+          - type: tile
+            entity: sensor.deebot_reinigungen_gesamt
+            name: Reinigungen
+            icon: mdi:counter
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.deebot_gesamtflache
+            name: Fläche gesamt
+            icon: mdi:texture-box
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.deebot_gesamtdauer
+            name: Dauer gesamt
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.deebot_letzte_reinigung
+            name: Letzte Reinigung
+            icon: mdi:calendar-check
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.deebot_letzte_reinigung_dauer
+            name: Letzte Dauer
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.deebot_letzte_reinigung_flache
+            name: Letzte Fläche
+            icon: mdi:texture-box
+            grid_options:
+              columns: 6
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Verlauf
+            icon: mdi:chart-line
+          - type: history-graph
+            title: Akku & Zustand (48 h)
+            hours_to_show: 48
+            grid_options:
+              columns: full
+              rows: 5
+            entities:
+              - entity: sensor.deebot_akku
+                name: Akku
+              - entity: vacuum.deebot
+                name: Deebot
+              - entity: sensor.deebot_station
+                name: Station
+          - type: logbook
+            hours_to_show: 72
+            grid_options:
+              columns: full
+              rows: 5
+            target:
+              entity_id:
+                - vacuum.deebot
+                - sensor.deebot_zustand
+                - sensor.deebot_fehler
+
+  # ------------------------------------------------------------------ Diagnose
+  - title: Diagnose
+    path: diagnose
+    icon: mdi:stethoscope
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Deebot Bridge
+            icon: mdi:bridge
+          - type: tile
+            entity: sensor.deebot_bridge_status
+            name: Status
+          - type: tile
+            entity: sensor.GERAETE_ID_bridge_letztes_ereignis   # Platzhalter ersetzen
+            name: Letztes Ereignis
+            icon: mdi:message-badge-outline
+          - type: tile
+            entity: text.deebot_bridge_bestatigungscode
+            name: Bestätigungscode
+            icon: mdi:shield-key
+          - type: tile
+            entity: button.deebot_alle_daten_aktualisieren
+            name: Alle Daten aktualisieren
+            icon: mdi:refresh
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.deebot_alle_daten_aktualisieren
+      - type: grid
+        cards:
+          - type: heading
+            heading: Gerät & Netzwerk
+            icon: mdi:wifi
+          - type: tile
+            entity: sensor.deebot_firmware
+            name: Firmware
+            icon: mdi:chip
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.deebot_ip_adresse
+            name: IP-Adresse
+            icon: mdi:ip-network
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.deebot_wlan
+            name: WLAN
+            icon: mdi:wifi
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.deebot_wlan_signal
+            name: Signal
+            icon: mdi:wifi-strength-3
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.deebot_fehler
+            name: Fehlercode
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.deebot_live_video_status
+            name: Live-Video
+            grid_options:
+              columns: 6
+          - type: history-graph
+            title: WLAN-Signal (24 h)
+            hours_to_show: 24
+            entities:
+              - entity: sensor.deebot_wlan_signal
+                name: Signal
+      - type: grid
+        cards:
+          - type: heading
+            heading: Rohbefehl
+            icon: mdi:console
+          - type: markdown
+            text_only: true
+            content: "_Expertenfunktion: Befehl eingeben und mit Enter senden, die Antwort erscheint darunter._"
+          - type: entities
+            entities:
+              - entity: text.deebot_rohbefehl
+                name: Befehl
+          - type: markdown
+            content: |-
+              **Antwort:**
+              ```
+              {{ states('sensor.deebot_rohbefehl_antwort') }}
+              ```
