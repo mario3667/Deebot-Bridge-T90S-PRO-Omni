@@ -23,9 +23,15 @@ configuration:
   map_style:
     name: Kartenstil
     description: "app = wie in der Ecovacs-App (Räume, Bodenart, Teppiche, Wände, Türen); klassisch = Karte von deebot-client"
+  mqtt_camera:
+    name: Kamera auch per MQTT
+    description: Live-Bilder zusätzlich als MQTT-Kamera senden (1 Bild/s). Aus = sicherer, Video nur über den MJPEG-Stream mit Zufallsadresse.
+  raw_commands:
+    name: Rohbefehle erlauben
+    description: Diagnose-Feld, über das beliebige Ecovacs-Befehle gesendet werden können. Jeder HA-Nutzer kann es bedienen, daher standardmäßig aus.
   map_debug:
     name: Karten-Diagnose
-    description: Befehle und Antworten ausführlich loggen (ohne Anmeldedaten)
+    description: Befehle und Antworten ausführlich loggen (ohne Anmeldedaten, aber mit IP/WLAN). Endet nach 30 Minuten automatisch.
   debug:
     name: Debug-Log
-    description: Ausführliches Log. Achtung, dann können Tokens im Log stehen.
+    description: Ausführliches Log. Achtung, dann stehen Tokens im Log. Endet nach 30 Minuten automatisch.

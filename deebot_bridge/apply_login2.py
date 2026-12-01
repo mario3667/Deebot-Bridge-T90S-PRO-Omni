@@ -4,6 +4,7 @@ Der PR braucht ``rs.crypto.RsaPublicKey`` aus einer neueren deebot-client-Versio
 Für 18.8.0 wird das durch eine Python-Variante auf Basis von ``cryptography`` ersetzt.
 """
 
+import hashlib
 import importlib
 import inspect
 import pathlib
@@ -14,13 +15,22 @@ import urllib.request
 try:
     import cryptography  # noqa: F401
 except ImportError:
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "--no-cache-dir", "cryptography"])
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "--no-cache-dir", "cryptography==46.0.3"])
 
 import deebot_client
 
 COMMIT = "7b24e64f7889d81b470032c247ba572cd36f2502"
 BASE = f"https://raw.githubusercontent.com/erwindouna/client.py/{COMMIT}/deebot_client/"
 RS_IMPORT = "from .rs.crypto import RsaPublicKey"
+# Git-Blob-Prüfsummen (SHA-1) der Dateien an diesem Commit
+BLOB_SHA = {
+    "authentication.py": "c3c857f704ee99f9cfadeecc892560f1c74445a1",
+    "logging_filter.py": "8cd9c8a0729b0b089616081bd0a311b452d9ef41",
+}
+
+
+def git_blob_sha(data: bytes) -> str:
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()  # noqa: S324
 
 RSA_COMPAT = '''"""Python-Ersatz für deebot_client.rs.crypto.RsaPublicKey (login2-Overlay)."""
 
@@ -49,7 +59,9 @@ class RsaPublicKey:
 target = pathlib.Path(deebot_client.__file__).parent
 
 for name in ("authentication.py", "logging_filter.py"):
-    data = urllib.request.urlopen(BASE + name, timeout=30).read().decode()
+    raw = urllib.request.urlopen(BASE + name, timeout=30).read()
+    assert git_blob_sha(raw) == BLOB_SHA[name], f"Prüfsumme von {name} stimmt nicht – Abbruch"
+    data = raw.decode()
     if name == "authentication.py":
         assert RS_IMPORT in data, "Import von RsaPublicKey nicht gefunden"
         data = data.replace(RS_IMPORT, "from ._rsa_compat import RsaPublicKey")
