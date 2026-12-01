@@ -1,0 +1,28 @@
+configuration:
+  email:
+    name: E-Mail
+    description: E-Mail-Adresse des Ecovacs-Kontos
+  password:
+    name: Passwort
+    description: Passwort des Ecovacs-Kontos
+  country:
+    name: Land
+    description: Zweistelliger Ländercode des Kontos, z. B. DE
+  robot_name:
+    name: Gerätename in HA
+    description: Name des Roboters in Home Assistant, bestimmt auch die Entitäts-IDs (z. B. sensor.deebot_akku)
+  live_view_pin:
+    name: Live-View-PIN
+    description: Die PIN, die in der Ecovacs-App für die Live-Video-Funktion festgelegt ist
+  live_view_auto_stop:
+    name: Live-Video automatisch stoppen (Minuten)
+    description: Live-Video nach dieser Zeit beenden, 0 = nie
+  hardware_alias:
+    name: Hardware-Zuordnung
+    description: Unbekannte Hardware-ID einer bekannten zuordnen, Format neu=vorlage (z. B. 833gj5=k2iwaq)
+  map_debug:
+    name: Karten-Diagnose
+    description: Befehle und Antworten ausführlich loggen (ohne Anmeldedaten)
+  debug:
+    name: Debug-Log
+    description: Ausführliches Log. Achtung, dann können Tokens im Log stehen.

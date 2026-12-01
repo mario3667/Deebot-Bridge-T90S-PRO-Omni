@@ -1,0 +1,41 @@
+name: Deebot Bridge T90S PRO Omni
+version: "0.3.2"
+slug: deebot_bridge
+description: Ecovacs Deebot über die Cloud nach MQTT (mit neuem login2-Login, Karte und Live-Video)
+url: https://github.com/mario3667/Deebot-Bridge-T90S-PRO-Omni
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+services:
+  - mqtt:need
+map:
+  - type: share
+    read_only: false
+ports:
+  8099/tcp: null
+ports_description:
+  8099/tcp: MJPEG-Live-Video (nur nötig für Zugriff außerhalb von HA)
+options:
+  email: ""
+  password: ""
+  country: DE
+  robot_name: Deebot
+  live_view_pin: ""
+  live_view_auto_stop: 10
+  hardware_alias:
+    - "833gj5=k2iwaq"
+  map_debug: false
+  debug: false
+schema:
+  email: email
+  password: password
+  country: match(^[A-Za-z]{2}$)
+  robot_name: str?
+  live_view_pin: password?
+  live_view_auto_stop: int(0,120)?
+  hardware_alias:
+    - match(^[a-z0-9]+=[a-z0-9]+$)
+  map_debug: bool?
+  debug: bool
