@@ -1,8 +1,8 @@
 # Deebot Bridge T90S PRO Omni – Anleitung
 
 Dieses Add-on bindet einen **Ecovacs DEEBOT T90S PRO OMNI** über die Ecovacs-Cloud in
-Home Assistant ein: Steuerung, Räume, Karte mit Raumnamen, Station, Sensoren, Wartung
-und Live-Video. Alle Entitäten entstehen automatisch per **MQTT Discovery**, YAML ist
+Home Assistant ein: Steuerung, Räume, Karte im Stil der Ecovacs-App, Station, Sensoren,
+Wartung und Live-Video. Alle Entitäten entstehen automatisch per **MQTT Discovery**, YAML ist
 in Home Assistant nicht nötig.
 
 > Inoffizielles Projekt. Es nutzt nicht dokumentierte Ecovacs-Schnittstellen und kann
@@ -26,8 +26,7 @@ Die Bridge löst das so:
 - **T90S-Unterstützung:** Der T90S meldet die Hardware-ID `833gj5`, die `deebot-client`
   noch nicht kennt. Die Bridge ordnet sie der Gerätedefinition des T90 PRO OMNI (`k2iwaq`) zu.
 - **Neues Kartenformat:** Der T90S schickt die Karte als `MapInfo_V2` mit `outlineVer 2`
-  (zstd-komprimiert). Die Bridge entpackt das und setzt es in das Format um, das
-  `deebot-client` zeichnen kann.
+  (zstd-komprimiert). Die Bridge entpackt das und zeichnet daraus die Karte.
 
 ---
 
@@ -36,7 +35,7 @@ Die Bridge löst das so:
 ```
 Ecovacs-Cloud  ⇄  Deebot Bridge (HA-Add-on, Python, deebot-client)  ⇄  Mosquitto  ⇄  Home Assistant
    (REST + MQTT)                │                                       (MQTT Discovery)
-                                └── MJPEG-Server Port 8099 (Live-Video)
+                                └── MJPEG-Server Port 8099 (Live-Video, nur mit geheimer Adresse)
 ```
 
 - Die Bridge meldet sich wie die Ecovacs-App bei der Cloud an und hält eine MQTT-Verbindung
@@ -97,8 +96,10 @@ Reiter **Konfiguration**:
 | `live_view_auto_stop` | Live-Video nach x Minuten automatisch beenden, `0` = nie | `10` |
 | `hardware_alias` | Unbekannte Hardware-ID einer bekannten zuordnen, Format `neu=vorlage` | `833gj5=k2iwaq` |
 | `map_style` | Kartenstil: `app` = wie in der Ecovacs-App (Raumfarben, Bodenart, Wände, Türen, Teppiche), `klassisch` = einfache Karte von `deebot-client` | `app` |
-| `map_debug` | Kartenbefehle und Antworten ausführlich loggen (ohne Anmeldedaten) | `false` |
-| `debug` | Ausführliches Log von `deebot-client`. **Achtung:** Dann können Tokens im Log stehen. Nur kurz einschalten. | `false` |
+| `mqtt_camera` | Live-Bilder zusätzlich als MQTT-Kamera senden (1 Bild/s). Aus ist sicherer, siehe Abschnitt 9. | `false` |
+| `raw_commands` | Rohbefehl-Kanal einschalten (beliebige Ecovacs-Befehle, nur zur Diagnose), siehe Abschnitt 10 | `false` |
+| `map_debug` | Kartenbefehle und Antworten ausführlich loggen (ohne Anmeldedaten, aber mit IP und WLAN-Name). Endet nach 30 Minuten automatisch. | `false` |
+| `debug` | Ausführliches Log von `deebot-client`. **Achtung:** Dann stehen Tokens im Log. Endet nach 30 Minuten automatisch. | `false` |
 
 **Speichern.**
 
@@ -127,6 +128,8 @@ Unter **Einstellungen → Geräte & Dienste → MQTT** gibt es jetzt zwei Gerät
 - **Deebot Bridge**: Status und Bestätigungscode
 - **\<Roboter-Name\> (Bridge)**: alle Entitäten des Roboters (Abschnitt 8)
 
+Für das Live-Video noch die Kamera einrichten (Abschnitt 9) und MQTT absichern (Abschnitt 13).
+
 ---
 
 ## 5. Umstieg vom lokalen Add-on auf die GitHub-Version
@@ -137,7 +140,8 @@ Falls du die Bridge vorher als **lokales Add-on** (`/addons/deebot_bridge`) betr
    gleichzeitig führen zu doppelten Befehlen und Konflikten.
 2. GitHub-Version wie in Abschnitt 4 installieren und konfigurieren.
 3. Die neue Version hat einen eigenen Datenbereich. Ecovacs sieht sie als **neues Gerät**,
-   der **Bestätigungscode wird einmal neu abgefragt**.
+   der **Bestätigungscode wird einmal neu abgefragt**. Auch das MJPEG-Token ist neu:
+   Kamera aus Abschnitt 9 mit der neuen Adresse neu einrichten.
 4. Die Entitäten behalten ihre IDs, weil die eindeutigen IDs gleich bleiben. Dashboards
    und Automationen funktionieren weiter. Falls doch eine Entität mit `_2` am Ende
    auftaucht: alte, verwaiste Entität löschen und die neue umbenennen.
@@ -153,20 +157,22 @@ Die Bridge ist davon unabhängig.
 Das `Dockerfile` baut ein eigenes Image auf Basis von `python:3.14-slim`:
 
 1. **deebot-client 18.8.0** wird von PyPI installiert. Gibt es für Python 3.14 kein
-   fertiges Paket, installiert der Build Rust und übersetzt die Bibliothek selbst.
-   Das ist der langsame Teil.
+   fertiges Paket, übersetzt der Build die Bibliothek selbst, mit dem Rust-Compiler aus den
+   signierten Debian-Paketen. Das ist der langsame Teil.
 2. **login2-Fix** (`apply_login2.py`):
    - lädt `authentication.py` und `logging_filter.py` aus PR #1920,
-     **fest gepinnt auf Commit `7b24e64`** (kein ungeprüfter, sich ändernder Code)
+     **fest gepinnt auf Commit `7b24e64`**, und prüft jede Datei per **Prüfsumme**.
+     Stimmt sie nicht, bricht der Build ab.
    - ersetzt die Rust-RSA-Funktion, die es in 18.8.0 noch nicht gibt, durch eine
-     Python-Variante mit `cryptography`
+     Python-Variante mit `cryptography` (feste Version 46.0.3, falls nicht schon vorhanden)
    - **Selbsttest:** prüft, ob der neue Login zur Bibliotheksversion passt, und testet die
      RSA-Verschlüsselung. Passt etwas nicht, **bricht der Build ab**, statt später
      zur Laufzeit zu scheitern.
-3. **zstd**: nutzt das in Python 3.14 eingebaute Modul, sonst wird `zstandard` nachinstalliert.
-4. **Live-Video**: installiert `aiortc` (WebRTC), `websockets` und `pillow` und lädt das
-   Live-View-Modul aus [home-assistant-ecovacs-live](https://github.com/imcdo17-cyber/home-assistant-ecovacs-live)
-   (MIT-Lizenz, **gepinnt auf Commit `d25e318`**). Schlägt das fehl, läuft die Bridge ohne Live-Video weiter.
+3. **zstd**: nutzt das in Python 3.14 eingebaute Modul, sonst `zstandard` 0.25.0.
+4. **Live-Video**: installiert `aiortc` 1.15.0 (WebRTC), `websockets` 15.0.1 und `pillow` 12.0.0
+   und lädt das Live-View-Modul aus [home-assistant-ecovacs-live](https://github.com/imcdo17-cyber/home-assistant-ecovacs-live)
+   (MIT-Lizenz, **gepinnt auf Commit `d25e318`**, mit Prüfsumme). Schlägt das fehl,
+   läuft die Bridge ohne Live-Video weiter.
 5. `bridge.py` (Hauptprogramm) und `app_map.py` (Karte im App-Stil) werden eingesetzt.
 
 Fremder Code wird nur beim Build geladen und liegt nicht im Repository.
@@ -175,10 +181,12 @@ Fremder Code wird nur beim Build geladen und liegt nicht im Repository.
 
 ## 7. Was beim Start passiert
 
-1. **Optionen lesen** aus `/data/options.json`.
-2. **Feste Geräte-ID**: Beim allerersten Start erzeugt die Bridge eine Zufalls-ID und
-   speichert sie in `/data/state.json`. So sieht Ecovacs die Bridge immer als dasselbe
-   Gerät und verlangt nicht bei jedem Neustart einen neuen Code.
+1. **Optionen lesen** aus `/data/options.json`. Sind `debug` oder `map_debug` an, endet das
+   ausführliche Log nach 30 Minuten von selbst.
+2. **Feste Geräte-ID und MJPEG-Token**: Beim allerersten Start erzeugt die Bridge eine
+   Zufalls-ID und ein zufälliges Token für den Videostream und speichert beides in
+   `/data/state.json`. So sieht Ecovacs die Bridge immer als dasselbe Gerät, und die
+   Kamera-Adresse bleibt gleich.
 3. **MQTT-Broker ermitteln** über die Supervisor-API (`/services/mqtt`): Adresse,
    Port, Benutzer und Passwort von Mosquitto.
 4. **Verfügbarkeit**: Die Bridge setzt `deebot_bridge/availability` auf `online` und
@@ -200,18 +208,20 @@ Fremder Code wird nur beim Build geladen und liegt nicht im Repository.
     - **zstd-Entpackung** für Kartendaten im neuen Format, mit Selbsttest beim Start
       (`Selbsttest LZMA-Verpackung: OK` im Log)
     - **MapInfo_V2 `outlineVer 2`** wird in das bekannte Format umgesetzt
-    - **Raum-Mittelpunkte** aus der Raumliste (`GetMapSet` / `GetMapSetV2`) werden gemerkt, die `deebot-client` sonst verwirft
+    - **Raumliste** (`GetMapSet` / `GetMapSetV2`): Mittelpunkte, Raumtyp und Bodenart werden gemerkt,
+      die `deebot-client` sonst verwirft
     - **Teppiche** (`getMapSet_V2` Typ `ct`) werden erfasst und etwa 30 Sekunden nach dem
       Start sowie bei „Karte aktualisieren“ beim Roboter abgefragt
 
-    Im Kartenstil `app` (ab 0.4.0) zeichnet die Bridge die Karte selbst wie in der
+    Im Kartenstil `app` zeichnet die Bridge die Karte selbst wie in der
     Ecovacs-App: Raumfarben, Holz- oder Fliesenboden je Raum, Wände, Türen und Übergänge,
     schraffierte nicht befahrbare Bereiche (z. B. unter Möbeln), Teppiche, Sperrbereiche,
     Fahrspur, Station, Roboter und Raumnamen. Im Stil `klassisch` nutzt sie die Karte von
     `deebot-client` und blendet nur die Raumnamen ein. Das Bild geht als SVG an die
     Entität „Karte“. Bei Änderungen und während der Reinigung lädt die Bridge die Karte
     automatisch neu, gebündelt nach kurzer Pause, damit MQTT nicht überläuft.
-11. **MJPEG-Server** auf Port 8099 starten (für Live-Video).
+11. **MJPEG-Server** auf Port 8099 starten (für Live-Video). Die Adressen mit Token stehen
+    einmal im Add-on-Log. Abrufe werden nicht protokolliert.
 12. **Laufbetrieb**: Ereignisse vom Roboter → MQTT-Zustände in HA; Befehle aus HA → Ecovacs.
 13. **Beenden**: Verbindungen sauber trennen, `availability` auf `offline`.
 
@@ -233,10 +243,10 @@ für das Modell kennt.
 | **Sensoren** | Akku, Zustand, Station, Fehler, Mopp montiert, letzte Reinigung (Zeitpunkt, Fläche, Dauer), Gesamtfläche, Gesamtdauer, Reinigungen gesamt |
 | **Geräteeinstellungen** | je nach Fähigkeiten: Unterbrochene Reinigung fortsetzen, Kindersicherung, TrueDetect, Sprachassistent YIKO, Sweep-Modus, Lautstärke, automatische Firmware-Updates |
 | **Wartung** | Hauptbürste, Seitenbürste, Filter, Mopp-Walze, Staubbeutel u. a. mit Restlaufzeit in % und je ein Reset-Knopf |
-| **Live-Video** | Kamera „Live-Video“, Knöpfe „Live-Video starten/stoppen“, Sensor „Live-Video Status“ |
-| **Diagnose** | WLAN-Signal, WLAN, IP-Adresse, Firmware, „Letztes Ereignis“ mit allen Daten als Attribute, „Alle Daten aktualisieren“, „Rohbefehl“ und „Rohbefehl Antwort“ |
+| **Live-Video** | Knöpfe „Live-Video starten/stoppen“, Sensor „Live-Video Status“; die Kamera kommt über die Integration „MJPEG IP Camera“ (Abschnitt 9), die MQTT-Kamera nur mit `mqtt_camera` |
+| **Diagnose** | WLAN-Signal, WLAN, IP-Adresse, Firmware, „Letztes Ereignis“ mit allen Daten als Attribute, „Alle Daten aktualisieren“; „Rohbefehl“ und „Rohbefehl Antwort“ nur mit `raw_commands` |
 
-**Hinweis zur Steuerung (ab 0.3.3):** Der T90S lehnt den klassischen Befehl `clean` mit
+**Hinweis zur Steuerung:** Der T90S lehnt den klassischen Befehl `clean` mit
 Fehler `20003` ab. Die Bridge steuert deshalb über `clean_V2`: Start, Pause, Fortsetzen
 und Stopp. Raumreinigung läuft als `freeClean` mit dem Wert `1,<Raum-ID>;` je Raum.
 „Zur Station“ schickt erst Stopp und dann `charge`.
@@ -246,28 +256,42 @@ und Stopp. Raumreinigung läuft als `freeClean` mit dem Wert `1,<Raum-ID>;` je R
 ## 9. Live-Video
 
 1. In der Konfiguration `live_view_pin` eintragen (die Video-PIN aus der Ecovacs-App) → Add-on neu starten.
-2. Knopf **„Live-Video starten“** drücken. Der Sensor **„Live-Video Status“** zeigt
-   `Verbinde …` → `Läuft`.
-3. Das Bild gibt es auf zwei Wegen:
-   - **Kamera-Entität „Live-Video“**: etwa 1 Bild pro Sekunde, für Dashboards ausreichend
-   - **flüssiger MJPEG-Stream**: die Adresse steht als Attribut `mjpeg_stream` im Sensor
-     „Live-Video Status“ (Form `http://<add-on-hostname>:8099/<did>/stream.mjpg`, Einzelbild
-     unter `…/snapshot.jpg`). Diese Adresse kannst du in der Integration **„MJPEG IP Camera“** eintragen.
-4. Nach `live_view_auto_stop` Minuten stoppt das Video automatisch (`Automatisch gestoppt`).
+2. Im **Add-on-Log** stehen nach dem Start die beiden Adressen mit dem geheimen Token:
+   ```
+   Stream:     http://<add-on-hostname>:8099/<token>/stream.mjpg
+   Einzelbild: http://<add-on-hostname>:8099/<token>/snapshot.jpg
+   ```
+3. In HA **Einstellungen → Geräte & Dienste → Integration hinzufügen → „MJPEG IP Camera“**:
+   beide Adressen eintragen, Benutzer und Passwort leer lassen, „SSL-Zertifikat prüfen“ aus.
+4. Knopf **„Live-Video starten“** drücken. Der Sensor **„Live-Video Status“** zeigt
+   `Verbinde …` → `Läuft`. Die Kamera zeigt jetzt ein flüssiges Bild.
+5. Nach `live_view_auto_stop` Minuten stoppt das Video automatisch (`Automatisch gestoppt`).
+
+Ohne laufendes Live-Video bleibt die Kamera leer. Das ist normal.
+
+**Sicherheit:** Die Adresse ist ein Geheimnis. Wer sie kennt, sieht das Bild, solange das
+Live-Video läuft. Ohne Token antwortet der Server mit 404. Port 8099 im Reiter
+**Netzwerk** **nicht freigeben**, Home Assistant erreicht ihn intern. Das Token steht in
+`/data/state.json`. Ein neues Token gibt es nach einer Neuinstallation des Add-ons,
+danach die Kamera mit der neuen Adresse neu einrichten.
+
+**Alternative MQTT-Kamera:** Mit `mqtt_camera: true` schickt die Bridge zusätzlich etwa 1 Bild
+pro Sekunde über MQTT an eine Kamera-Entität „Live-Video“. Dann kann jeder mit MQTT-Zugang
+mitsehen. Nur zusammen mit einer Mosquitto-Zugriffsliste (Abschnitt 13) einschalten.
 
 **Technik:** Ecovacs überträgt das Bild per WebRTC über AWS Kinesis. Die Bridge baut die
 Sitzung mit dem Modul aus `ecovacs_live` auf, empfängt die Videobilder mit `aiortc`,
-wandelt sie in JPEG und verteilt sie an MQTT-Kamera und MJPEG-Server.
-
-Port 8099 musst du nur freigeben, wenn du den Stream außerhalb von Home Assistant nutzen
-willst (Reiter **Netzwerk** des Add-ons).
+wandelt sie in JPEG und verteilt sie an den MJPEG-Server (und optional an MQTT).
 
 ---
 
 ## 10. Rohbefehl-Kanal (für Erweiterungen)
 
-Über die Text-Entität **„Rohbefehl“** (`text.deebot_rohbefehl`) kannst du beliebige
-Ecovacs-JSON-Befehle schicken. Die Antwort steht in den Attributen von
+Standardmäßig **aus**, weil jeder HA-Nutzer darüber beliebige Befehle an den Roboter
+schicken könnte. Zum Einschalten `raw_commands: true` setzen und neu starten.
+
+Dann gibt es die Text-Entität **„Rohbefehl“** (`text.deebot_rohbefehl`), über die du beliebige
+Ecovacs-JSON-Befehle schicken kannst. Die Antwort steht in den Attributen von
 **„Rohbefehl Antwort“** (`sensor.deebot_rohbefehl_antwort`).
 
 Beispiel (Aktion `text.set_value`):
@@ -277,10 +301,10 @@ action: text.set_value
 target:
   entity_id: text.deebot_rohbefehl
 data:
-  value: '{"cmd":"getMapInfo_V2","args":{"mid":"<Karten-ID>","type":"1"}}'
+  value: '{"cmd":"getMapInfo_V2","args":{"mid":"<Karten-ID>","type":"0"}}'
 ```
 
-Damit lassen sich neue Funktionen testen, bevor sie fest eingebaut werden.
+Damit lassen sich neue Funktionen testen, bevor sie fest eingebaut werden. Danach wieder ausschalten.
 Bekannt beim T90S: `getMajorMap` wird nicht unterstützt (`rcp not support`), unbekannte
 Kartentypen meldet der Roboter mit `unknown type …`. Im Schlafmodus lehnt er
 Kartenabfragen mit `get fail` ab.
@@ -291,9 +315,8 @@ Kartenabfragen mit `get fail` ab.
 
 | Ort | Inhalt |
 |---|---|
-| `/data/state.json` (im Add-on, nicht sichtbar) | Geräte-ID und Ecovacs-Anmeldedaten (Tokens). Wird mit dem Add-on-Backup gesichert. |
+| `/data/state.json` (im Add-on, nicht sichtbar) | Geräte-ID, Ecovacs-Anmeldedaten (Tokens) und MJPEG-Token. Wird mit dem Add-on-Backup gesichert. |
 | `/share/deebot/<did>_capabilities.txt` | Fähigkeiten des Roboters laut `deebot-client` |
-| `/share/deebot/<did>_events.txt` | alle abonnierten Ereignistypen |
 | `/share/deebot/<did>_map.svg` | zuletzt gezeichnete Karte |
 | `/share/deebot/mapinfo_*.bin` | entpackte Rohdaten der Karte (für Fehlersuche) |
 
@@ -302,8 +325,10 @@ MQTT-Themen (alle unter `deebot_bridge/`):
 - `deebot_bridge/availability` – `online`/`offline`
 - `deebot_bridge/status` – Status der Bridge
 - `deebot_bridge/verification_code/set` – Eingang Bestätigungscode
+- `deebot_bridge/<did>/state/<name>` und `…/attr/<name>` – Zustände und Attribute der Entitäten
+- `deebot_bridge/<did>/cmd/<name>` – Befehle aus HA
 - `deebot_bridge/<did>/map` – Kartenbild (SVG)
-- `deebot_bridge/<did>/event/<Ereignis>` – Rohdaten jedes Ereignisses (JSON, retained)
+- `deebot_bridge/<did>/camera` – Kamerabilder, nur mit `mqtt_camera`
 - `homeassistant/…/config` – Discovery-Konfiguration der Entitäten
 
 ---
@@ -313,6 +338,7 @@ MQTT-Themen (alle unter `deebot_bridge/`):
 | Symptom | Ursache / Lösung |
 |---|---|
 | Build bricht mit `Overlay passt nicht` ab | Der login2-Fix passt nicht zur `deebot-client`-Version. Issue im Repository öffnen. |
+| Build bricht mit `Prüfsumme … stimmt nicht` ab | Eine nachgeladene Fremddatei ist nicht die erwartete. Nicht umgehen, Issue öffnen. |
 | Build dauert sehr lange | Normal beim ersten Mal, wenn `deebot-client` mit Rust gebaut wird. |
 | Status `E-Mail oder Passwort falsch` | Zugangsdaten prüfen, Land prüfen. |
 | Status `Code falsch oder abgelaufen` | Neuen Code aus der neuesten E-Mail eintragen, Add-on dabei nicht neu starten. |
@@ -320,11 +346,13 @@ MQTT-Themen (alle unter `deebot_bridge/`):
 | Karte bleibt leer | Roboter schläft oder hat noch keine Karte. Knopf „Karte aktualisieren“, sonst `map_debug` einschalten und Log prüfen. |
 | Karte sieht falsch aus | Option `map_style` auf `klassisch` stellen und neu starten, dann `map_debug` einschalten und Log prüfen. |
 | Raumnamen fehlen | Die Raum-Mittelpunkte kommen mit der Raumliste. Nach dem Start einen Moment warten oder „Karte aktualisieren“. |
+| Kamera bleibt leer | Live-Video läuft nicht oder die MJPEG-Adresse ist veraltet. Adresse im Add-on-Log mit der Kamera-Integration vergleichen. |
 | Live-Video `Nicht verfügbar` | Grund steht im Attribut `grund`. Meist fehlt die PIN oder die Live-Video-Pakete konnten beim Build nicht installiert werden. |
 | Live-Video `Fehler` | PIN prüfen; die Ecovacs-App darf nicht gleichzeitig Live-Video zeigen. |
 | Alle Entitäten „nicht verfügbar“ | Add-on läuft nicht oder Mosquitto ist gestoppt. Log prüfen. |
 
 Für Fehlerberichte bitte das Add-on-Log anhängen, **mit ausgeschaltetem `debug`**.
+Die Zeilen mit der MJPEG-Adresse vorher entfernen.
 
 ---
 
@@ -332,10 +360,34 @@ Für Fehlerberichte bitte das Add-on-Log anhängen, **mit ausgeschaltetem `debug
 
 - Die Bridge spricht nur mit Ecovacs-Servern (`*.ecovacs.com`, `*.ecouser.net`), für das
   Live-Video zusätzlich mit AWS Kinesis (WebRTC), und mit deinem lokalen MQTT-Broker. Beim Build
-  lädt sie Code von PyPI und `raw.githubusercontent.com` (fest gepinnte Commits).
+  lädt sie Code von PyPI (feste Versionen) und `raw.githubusercontent.com` (feste Commits, mit Prüfsumme).
 - Das Passwort wird verschlüsselt an Ecovacs übertragen und nicht geloggt.
-- Mit `debug: true` können Zugangstokens im Log stehen. Nur zur Fehlersuche kurz einschalten.
-- Der MJPEG-Server auf Port 8099 hat keine Anmeldung. Port nicht ins Internet freigeben.
+- Mit `debug: true` stehen Zugangstokens im Log. Nur zur Fehlersuche kurz einschalten,
+  es endet nach 30 Minuten von selbst. Danach den Schalter wieder ausschalten.
+- **MQTT absichern.** Über MQTT laufen Karte, Befehle und optional Kamerabilder. Beim
+  Mosquitto-Add-on darf sich standardmäßig jeder HA-Benutzer anmelden, auch Konten mit
+  eingeschränkten Rechten. Empfehlung: eine Zugriffsliste anlegen
+  (Mosquitto → Dokumentation → „Access Control Lists“):
+  1. In Mosquitto `customize: active: true`, `folder: mosquitto` setzen.
+  2. `/share/mosquitto/acl.conf` mit dem Inhalt `acl_file /share/mosquitto/accesscontrollist`
+  3. `/share/mosquitto/accesscontrollist`:
+     ```text
+     user addons
+     topic readwrite #
+
+     user homeassistant
+     topic readwrite #
+
+     # weitere eigene MQTT-Benutzer: alles außer der Bridge
+     user MEIN_MQTT_BENUTZER
+     topic deny deebot_bridge/#
+     topic readwrite #
+     ```
+  4. Mosquitto neu starten.
+
+  Ungenutzte Ports (1883/1884) im Mosquitto-Reiter „Netzwerk“ leeren.
+- **Rohbefehle** sind standardmäßig aus (Abschnitt 10).
+- **MJPEG-Server** nur mit Zufallstoken erreichbar, Port nicht freigeben (Abschnitt 9).
 
 ---
 
