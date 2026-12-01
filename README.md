@@ -11,7 +11,7 @@ per MQTT Discovery in Home Assistant einbindet – inklusive Karte mit Raumnamen
 
 - **Login** über den neuen Ecovacs-login2-Ablauf (Fehler 1013/0003 seit Nov. 2026), Bestätigungscode direkt in HA
 - **T90S PRO OMNI** (`833gj5`) über die Gerätedefinition des T90 PRO OMNI (`k2iwaq`), weitere Zuordnungen konfigurierbar
-- **Karte** inklusive neuem Format MapInfo_V2 `outlineVer 2` (zstd) und Raumnamen, Knopf „Karte aktualisieren“, automatisches Nachladen beim Reinigen
+- **Karte im Stil der Ecovacs-App**: Raumfarben, Holz-/Fliesenboden, Wände, Türen, Teppiche, Sperrbereiche, Fahrspur und Raumnamen (inkl. neuem Format MapInfo_V2 `outlineVer 2`, zstd), Knopf „Karte aktualisieren“, automatisches Nachladen beim Reinigen
 - **Steuerung** über `clean_V2`: Start/Pause/Stopp, zur Station, Orten, Saugstärke, Reinigungsmodus, Wassermenge, Durchgänge
 - **Räume**: Knopf pro Raum, Auswahlschalter pro Raum + „Ausgewählte Räume reinigen“
 - **Station**: Absaugen, Mopp waschen, Mopp trocknen, Auto-Absaugen
@@ -54,7 +54,7 @@ Fähigkeiten ab, die `deebot-client` für das Modell meldet.
 
 | Entität | Typ | Funktion |
 |---|---|---|
-| `image.<geräte-id>_bridge_karte` | Bild | Karte mit Räumen, Raumnamen, Position und Fahrspur |
+| `image.<geräte-id>_bridge_karte` | Bild | Karte mit Räumen, Bodenart, Teppichen, Raumnamen, Position und Fahrspur |
 | `button.deebot_karte_aktualisieren` | Knopf | Karte neu laden |
 | `button.deebot_neu_lokalisieren` | Knopf | Roboter neu lokalisieren lassen |
 
@@ -208,6 +208,7 @@ Reiter **Konfiguration**:
 | `live_view_pin` | Video-PIN aus der Ecovacs-App (optional) |
 | `live_view_auto_stop` | Live-Video nach x Minuten stoppen, Standard `10` |
 | `hardware_alias` | Standard `833gj5=k2iwaq` so lassen |
+| `map_style` | `app` = Karte wie in der Ecovacs-App (Standard), `klassisch` = einfache Karte |
 
 **Speichern.**
 
