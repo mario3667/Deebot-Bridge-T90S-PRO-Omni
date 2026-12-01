@@ -1,12 +1,17 @@
 # Changelog
 
+## 0.3.3
+- Steuerung über clean_V2: Start/Pause/Fortsetzen/Stopp (T90S lehnt clean mit 20003 ab)
+- Raumreinigung über clean_V2 freeClean ("1,<id>;")
+- Zur Station: erst Stopp, dann charge
+- Raumnamen: Mittelpunkte werden jetzt auch über GetMapSetV2 erfasst
+
 ## 0.3.2
 - Raumnamen werden wie in der App in die Karte eingezeichnet
 - MJPEG-Adresse nutzt den tatsächlichen Hostnamen des Add-ons
-- Name in HA: „Deebot Bridge T90S PRO Omni“
 
 ## 0.3.1
-- Vorbereitung als Add-on-Repository auf GitHub
+- Veröffentlichung als Add-on-Repository auf GitHub, Name „Deebot Bridge T90S PRO Omni“
 
 ## 0.3.0
 - Live-Video über Ecovacs Kinesis/WebRTC: Kamera-Entität, Start/Stopp, Status, MJPEG-Stream (Port 8099)
@@ -21,4 +26,3 @@
 - login2-Anmeldung mit Bestätigungscode in HA
 - Hardware-Zuordnung 833gj5 → k2iwaq
 - Karte: MapInfo_V2 outlineVer 2 (zstd) wird in das bekannte Format umgesetzt
-- Karten-Diagnose (Option `map_debug`)

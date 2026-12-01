@@ -1,5 +1,5 @@
 name: Deebot Bridge T90S PRO Omni
-version: "0.3.2"
+version: "0.3.3"
 slug: deebot_bridge
 description: Ecovacs Deebot über die Cloud nach MQTT (mit neuem login2-Login, Karte und Live-Video)
 url: https://github.com/mario3667/Deebot-Bridge-T90S-PRO-Omni
