@@ -164,6 +164,16 @@ Beispiel-Dashboard mit den Entitäten der Bridge.
 
 ![Wartung](screenshots/dashboard_wartung.png)
 
+## Dashboard zum Übernehmen
+
+Das Dashboard aus den Screenshots liegt als Vorlage im Repository:
+[`dashboard/deebot-dashboard.yaml`](dashboard/deebot-dashboard.yaml). Es braucht nur
+eingebaute Karten, kein HACS.
+
+Kurz: neues Dashboard anlegen → Bearbeiten → ⋮ → **Raw-Konfigurationseditor** → Inhalt
+einfügen → `GERAETE_ID` und die Raum-Kacheln anpassen. Die Anleitung dazu steht in
+[`dashboard/README.md`](dashboard/README.md).
+
 ## Einrichtung Schritt für Schritt
 
 ### Voraussetzungen
@@ -222,9 +232,10 @@ Unter **Einstellungen → Geräte & Dienste → MQTT → Gerät „Deebot“** s
 Entitäten aus der Liste oben. Die Karte erscheint nach etwa 20 Sekunden. Falls nicht,
 **„Karte aktualisieren“** drücken.
 
-### 7. Dashboard bauen
+### 7. Dashboard einrichten
 
-Die Entitäten wie in den Screenshots auf ein Dashboard legen, zum Beispiel:
+Am schnellsten mit der fertigen Vorlage, siehe [Dashboard zum Übernehmen](#dashboard-zum-übernehmen).
+Wer selbst baut, legt die Entitäten zum Beispiel so an:
 
 - Kachel `vacuum.deebot` mit den Funktionen „Saugroboter-Befehle“ und „Saugstärke“
 - Bildkarte („Picture Entity“) mit der Karten-Entität `image.<geräte-id>_bridge_karte`
