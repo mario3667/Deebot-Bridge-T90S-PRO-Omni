@@ -34,6 +34,11 @@ from deebot_client.exceptions import (
 from deebot_client.mqtt_client import MqttClient, create_mqtt_config
 from deebot_client.util import md5
 
+import sys as _sys
+
+_sys.path.insert(0, str(Path(__file__).parent))
+import app_map  # noqa: E402
+
 try:
     from deebot_client.models import AccountCredentials
 except ImportError:  # pragma: no cover
@@ -46,6 +51,7 @@ PREFIX = "deebot_bridge"
 DISCOVERY = "homeassistant"
 MAX_PAYLOAD = 20_000
 # Hostname des Add-on-Containers (lokal: local-deebot-bridge, aus GitHub: <hash>-deebot-bridge)
+MAP_STYLE = {"style": "app"}
 HOSTNAME = os.environ.get("HOSTNAME") or __import__("socket").gethostname()
 
 log = logging.getLogger("deebot_bridge")
@@ -266,6 +272,8 @@ def install_room_center_capture() -> None:
 
             def patched_fn(klass: Any, event_bus: Any, data: Any, subsets: Any, map_id: Any, _orig: Any = orig) -> Any:
                 with contextlib.suppress(Exception):
+                    app_map.store_map_set(map_id, "ar", list(subsets or []))
+                with contextlib.suppress(Exception):
                     ROOM_CENTERS.clear()
                     for subset in subsets or []:
                         if len(subset) >= 10:  # V2-Format: 6./7. Feld = Mittelpunkt
@@ -363,6 +371,11 @@ def install_mapinfo_v2_support() -> None:
 
         def patched_handler(klass: Any, event_bus: Any, data: dict[str, Any], _orig: Any = orig) -> Any:
             info = data.get("info")
+            if isinstance(info, str) and info:
+                try:
+                    app_map.store_map_info(data.get("mid"), app_map.decode_blob(info))
+                except Exception:  # noqa: BLE001
+                    log.debug("MapInfo_V2 für App-Karte nicht lesbar", exc_info=True)
             if data.get("outlineVer") == "2" and isinstance(info, str) and info.startswith("KLUv/"):
                 raw = _zstd_decompress(base64.b64decode(info))
                 if dumped["n"] < 2:
@@ -378,6 +391,33 @@ def install_mapinfo_v2_support() -> None:
         cls._bridge_v2_patched = True
         patched.append(f"{mod_name}.OnMapInfoV2")
     log.info("MapInfo_V2-Unterstützung (outlineVer 2) eingehängt in: %s", ", ".join(patched) or "nichts gefunden")
+
+
+def install_mapset_capture() -> None:
+    """Fängt onMapSet_V2 ab (Teppiche ct, Sperrbereiche vw/mw, …), auch Typen, die deebot-client verwirft."""
+    import sys
+
+    patched = []
+    for mod_name, mod in list(sys.modules.items()):
+        if not mod_name.startswith("deebot_client") or mod is None:
+            continue
+        cls = getattr(mod, "OnMapSetV2", None)
+        if not inspect.isclass(cls) or getattr(cls, "_bridge_set_patched", False):
+            continue
+        descriptor = cls.__dict__.get("_handle_body_data_dict")
+        if not isinstance(descriptor, classmethod):
+            continue
+        orig = descriptor.__func__
+
+        def patched_set(klass: Any, event_bus: Any, data: dict[str, Any], _orig: Any = orig) -> Any:
+            with contextlib.suppress(Exception):
+                app_map.handle_mapset_message(data)
+            return _orig(klass, event_bus, data)
+
+        cls._handle_body_data_dict = classmethod(patched_set)
+        cls._bridge_set_patched = True
+        patched.append(f"{mod_name}.OnMapSetV2")
+    log.info("Kartendaten (Teppiche/Sperrbereiche) werden erfasst über: %s", ", ".join(patched) or "nichts gefunden")
 
 
 # --------------------------------------------------------------------------- Übersetzungen
@@ -641,7 +681,9 @@ class Robot:
         log.info("%d Ereignistypen abonniert.", len(events))
 
         self._tasks.append(asyncio.create_task(self._map_loop()))
+        app_map.LISTENERS.append(lambda: self._schedule_map(2))
         asyncio.get_running_loop().call_later(20, lambda: asyncio.ensure_future(self.publish_map()))
+        asyncio.get_running_loop().call_later(30, lambda: asyncio.ensure_future(self.request_map_extras()))
 
     async def announce_all(self) -> None:  # noqa: C901, PLR0915
         caps = self.caps
@@ -925,6 +967,7 @@ class Robot:
                 self.map_attrs["karten_id"] = getattr(active, "id", None)
         elif name == "CustomCommandEvent":
             await self.value("custom_response", g("name"), data if isinstance(data, dict) else {})
+            self._handle_map_response(g("name"), g("response"))
         elif name == "AvailabilityEvent":
             await self.ha.publish(self.topic("available"), "online" if g("available") else "offline", retain=True)
         else:
@@ -1117,6 +1160,34 @@ class Robot:
             self.request_refresh(cls)
         await self._cmd_map_refresh("")
 
+    def current_mid(self) -> str | None:
+        mid = self.map_attrs.get("karten_id") or app_map.LAST_MID["mid"]
+        return str(mid) if mid else None
+
+    async def request_map_extras(self) -> None:
+        """Teppiche (und fehlende Raum-Umrisse) direkt beim Roboter anfragen."""
+        custom = cap_path(self.caps, "custom")
+        mid = self.current_mid()
+        if custom is None or not mid:
+            return
+        await self.execute(call_by_hints(custom.set, {"name": "getMapSet_V2", "arg": {"mid": mid, "type": "ct"}}),
+                           "Teppiche abfragen")
+        if mid not in app_map.MAP_INFO:
+            await self.execute(call_by_hints(custom.set, {"name": "getMapInfo_V2", "arg": {"mid": mid, "type": "0"}}),
+                               "Raum-Umrisse abfragen")
+
+    def _handle_map_response(self, name: Any, response: Any) -> None:
+        if name not in ("getMapSet_V2", "getMapInfo_V2") or not isinstance(response, dict):
+            return
+        data = (response.get("body") or {}).get("data") or response.get("data") or {}
+        if not isinstance(data, dict):
+            return
+        with contextlib.suppress(Exception):
+            if name == "getMapSet_V2":
+                app_map.handle_mapset_message(data)
+            elif isinstance(data.get("info"), str) and data["info"]:
+                app_map.store_map_info(data.get("mid"), app_map.decode_blob(data["info"]))
+
     async def _cmd_map_refresh(self, _payload: str) -> None:
         log.info("Karte wird aktualisiert …")
         map_obj = getattr(self.device, "map", None)
@@ -1128,6 +1199,7 @@ class Robot:
         for path in ("map.cached_info", "map.position", "map.trace", "map.rooms"):
             self.request_refresh(getattr(cap_path(self.caps, path), "event", None))
         self._schedule_map(5)
+        asyncio.get_running_loop().call_later(6, lambda: asyncio.ensure_future(self.request_map_extras()))
         asyncio.get_running_loop().call_later(15, lambda: asyncio.ensure_future(self.publish_map(force=True)))
 
     async def _cmd_custom(self, payload: str) -> None:
@@ -1297,15 +1369,28 @@ class Robot:
                 return
             if isinstance(svg, bytes):
                 svg = svg.decode()
-            try:
-                svg = add_room_labels(svg, self.rooms, self.map_attrs.get("positionen"))
-            except Exception:  # noqa: BLE001
-                log.exception("Raumnamen konnten nicht eingezeichnet werden")
+            rendered = None
+            if MAP_STYLE["style"] == "app":
+                try:
+                    rendered = app_map.render(svg, self.map_attrs.get("positionen"), self.rooms, self.current_mid())
+                except Exception:  # noqa: BLE001
+                    log.exception("App-Karte konnte nicht gezeichnet werden, nutze Standardkarte")
+            if rendered:
+                svg = rendered
+            else:
+                try:
+                    svg = add_room_labels(svg, self.rooms, self.map_attrs.get("positionen"))
+                except Exception:  # noqa: BLE001
+                    log.exception("Raumnamen konnten nicht eingezeichnet werden")
             data = svg.encode()
             if not force and data == getattr(self, "_last_map", None):
                 return
             self._last_map = data
             (SHARE_DIR / f"{self.did}_map.svg").write_bytes(data)
+            summary = {**app_map.summary(self.current_mid()), "stil": "App" if rendered else "Standard"}
+            if summary != self.map_attrs.get("kartendaten"):
+                self.map_attrs["kartendaten"] = summary
+                await self.ha.publish(self.topic("attr/map"), self.map_attrs, retain=True)
             await self.ha.publish(self.topic("map"), data, retain=True)
             log.info("Karte veröffentlicht (%d Bytes).", len(data))
 
@@ -1577,6 +1662,11 @@ async def main() -> None:
         install_mapinfo_v2_support()
     except Exception:  # noqa: BLE001
         log.exception("MapInfo_V2-Unterstützung konnte nicht eingehängt werden")
+    MAP_STYLE["style"] = str(options.get("map_style") or "app")
+    try:
+        install_mapset_capture()
+    except Exception:  # noqa: BLE001
+        log.exception("Erfassung der Kartendaten fehlgeschlagen")
     try:
         install_room_center_capture()
     except Exception:  # noqa: BLE001
